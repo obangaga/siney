@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Model 4B butuh RAM besar; minta heap besar, tetap bisa OOM di HP RAM kecil -->
+    <application
+        android:name=".SineyApp"
+        android:allowBackup="true"
+        android:icon="@drawable/ic_siney"
+        android:label="Siney"
+        android:largeHeap="true"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Siney">
+        <activity android:name=".MainActivity" android:exported="true"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
