@@ -117,8 +117,9 @@ Java_id_oban_siney_NativeLlama_nativeLoad(
 
     llama_model_params model_params = llama_model_default_params();
     model_params.n_gpu_layers = 0;   // CPU saja: paling kompatibel di HP
-    model_params.use_mmap = true;    // hemat RAM, file dipetakan dari storage
-    model_params.use_mlock = false;  // jangan kunci RAM; Android boleh reclaim
+    // llama.cpp v1.0.0: use_mmap/use_mlock diganti load_mode.
+    // MMAP = hemat RAM, file dipetakan dari storage, tanpa kunci RAM.
+    model_params.load_mode = LLAMA_LOAD_MODE_MMAP;
 
     engine->model = llama_model_load_from_file(path.c_str(), model_params);
     if (engine->model == nullptr) {
