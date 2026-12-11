@@ -49,42 +49,59 @@ API key, atau private key ke chat model lokal mana pun.
 4. Kirim APK itu ke HP, install (izinkan *install dari sumber tidak
    dikenal* untuk aplikasi file manager Papah), buka Siney, download model.
 
+Build pertama di Actions akan lama (clone + compile llama.cpp native
+arm64, bisa belasan menit). Workflow menginstall NDK 27.0.12077973 dan
+CMake 3.22.1 lewat sdkmanager.
+
 ### Build lokal (butuh PC)
-Butuh JDK 17 dan Android SDK (platform 35, build-tools 35.0.0):
+Butuh JDK 17, Android SDK (platform 35, build-tools 35.0.0),
+NDK 27.0.12077973, CMake 3.22.1, dan internet untuk FetchContent
+mengambil llama.cpp:
 
 ```bash
 gradle assembleDebug
 # hasil: app/build/outputs/apk/debug/app-debug.apk
 ```
 
+## Inference (sudah diaktifkan)
+
+Mesin inference native llama.cpp sudah terhubung sungguhan, bukan stub:
+
+- `app/src/main/cpp/CMakeLists.txt` mengambil llama.cpp **tag v1.0.0**
+  saat build lewat CMake FetchContent (tanpa submodule/binary di repo),
+  build static, CPU saja, arm64-v8a saja.
+- `app/src/main/cpp/llama_jni.cpp` me-load GGUF
+  (`llama_model_load_from_file`, mmap, tanpa mlock), membuat context
+  512 (`llama_init_from_model`), sampler top-k 40 / top-p 0,95 /
+  temperature 0,7, tokenisasi prompt dengan token khusus dikenali,
+  decode token demi token, streaming ke UI, dan bisa dibatalkan
+  (tap tombol kirim saat Siney menjawab).
+- `NativeLlamaEngine` di `LlamaEngine.kt` memanggil JNI itu; prompt
+  ChatML (Qwen, thinking dimatikan) / format Gemma (fallback) dan
+  system prompt uncensored tetap dari `ModelConfig`/`PromptBuilder`.
+- Error load/generate (termasuk RAM tidak cukup) ditampilkan sebagai
+  pesan di chat, bukan crash diam-diam — kecuali Android membunuh
+  proses karena OOM, yang memang tidak bisa ditangkap aplikasi.
+
+Jadi Siney uncensored karena dua hal: modelnya sendiri versi
+heresy/abliterated yang penolakannya sudah dihapus, dan system
+prompt-nya menyuruh jawab langsung tanpa ceramah/disclaimer.
+
 ## Status verifikasi
 
 Project ini dibuat di VM yang **tidak punya Java, Gradle, Android SDK,
-maupun NDK**, jadi build APK dan inference native **belum terverifikasi**
-di sini. Yang sudah lengkap dan bisa dibaca/dicek: UI Siney, download
-model dari Hugging Face dengan progress, pilihan model utama/fallback,
-prompt builder (ChatML untuk Qwen, format Gemma untuk fallback), dan
-workflow GitHub Actions untuk build debug APK.
+maupun NDK**, jadi build APK dan inference native di HP **belum
+terverifikasi** di sini. Yang sudah dicek: JNI C++ lolos syntax-check
+dengan stub header llama.h/jni.h, semua XML valid, semua file UTF-8,
+dan API yang dipakai adalah API publik stabil llama.h v1.0.0.
+Build native pertama di GitHub Actions tetap bisa gagal (misalnya
+perbedaan opsi CMake llama.cpp/NDK) dan perlu dibaca log-nya.
 
-## Mengaktifkan inference
-
-Mesin inference native llama.cpp adalah integration point yang jelas di
-`app/src/main/java/id/oban/siney/LlamaEngine.kt`. Selama belum diaktifkan,
-aplikasi jujur bilang model sudah terdownload tapi mesin native belum
-aktif; aplikasi tidak berpura-pura menjawab sebagai AI.
-
-Untuk mengaktifkan:
-1. `git submodule add https://github.com/ggml-org/llama.cpp app/src/main/cpp/llama.cpp`
-2. Aktifkan blok `externalNativeBuild` di `app/build.gradle.kts`
-   (sudah disiapkan, masih dikomentari) dan `abiFilters arm64-v8a`.
-3. Lengkapi `app/src/main/cpp/llama_jni.cpp` memakai API llama.cpp
-   (`llama_model_load_from_file`, `llama_init_from_model` dengan
-   `n_ctx = 512`, sampler chain, decode token demi token), buat kelas
-   `NativeLlama` yang memanggilnya, lalu pakai kelas itu menggantikan
-   `StubLlamaEngine` di `MainActivity`. Antarmuka `LlamaEngine` tidak
-   perlu berubah.
-4. Build lewat GitHub Actions, install, dan tes di HP Papah: mulai dari
-   fallback 1B dulu untuk memastikan JNI jalan, baru naik ke 4B Q2_K.
+Tes yang disarankan setelah APK jadi: install, tekan lama header,
+pilih **fallback Gemma 1B dulu**, download, chat pendek untuk
+memastikan JNI jalan; baru ganti ke **Qwen 4B Q2_K** dan tes lagi.
+Kalau 4B keluar sendiri saat loading/generate, itu OOM RAM HP —
+pakai fallback 1B.
 
 ## Struktur
 
@@ -92,5 +109,5 @@ Untuk mengaktifkan:
 - `app/src/main/java/id/oban/siney/ModelConfig.kt` — model utama/fallback + system prompt
 - `app/src/main/java/id/oban/siney/ModelManager.kt` — download GGUF dari Hugging Face
 - `app/src/main/java/id/oban/siney/LlamaEngine.kt` — antarmuka inference + prompt builder
-- `app/src/main/cpp/` — skeleton JNI llama.cpp (belum diaktifkan)
+- `app/src/main/cpp/` — JNI llama.cpp asli (FetchContent tag v1.0.0)
 - `.github/workflows/build-apk.yml` — build debug APK di GitHub Actions

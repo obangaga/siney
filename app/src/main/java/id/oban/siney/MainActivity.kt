@@ -20,8 +20,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var status: TextView
     private lateinit var input: EditText
     private lateinit var models: ModelManager
-    private var engine: LlamaEngine = StubLlamaEngine()
+    private var engine: LlamaEngine = NativeLlamaEngine()
     private var busy = false
+    @Volatile private var generating = false
 
     private val prefs get() = getSharedPreferences("siney", Context.MODE_PRIVATE)
     private var cfg: ModelConfig
@@ -75,7 +76,7 @@ class MainActivity : AppCompatActivity() {
         val names = ModelConfig.ALL.map { it.displayName }.toTypedArray()
         AlertDialog.Builder(this).setTitle("Pilih model (keduanya uncensored)")
             .setItems(names) { _, i ->
-                cfg = ModelConfig.ALL[i]; engine.close(); refreshStatus()
+                cfg = ModelConfig.ALL[i]; engine.cancel(); engine.close(); refreshStatus()
                 if (!models.isDownloaded(cfg)) downloadModel()
                 else Toast.makeText(this, "Model diganti: ${cfg.displayName}", Toast.LENGTH_SHORT).show()
             }.show()
@@ -90,15 +91,17 @@ class MainActivity : AppCompatActivity() {
                 val f = models.download(c) { pct ->
                     runOnUiThread { refreshStatus(if (pct >= 0) "Mengunduh model… $pct%" else "Mengunduh model…") }
                 }
-                engine.load(f, c)
+                engine.load(f, c).getOrThrow()
                 runOnUiThread { busy = false; refreshStatus(); toast("Model siap: ${c.displayName}") }
             } catch (e: Exception) {
-                runOnUiThread { busy = false; refreshStatus(); toast("Download gagal: ${e.message}") }
+                runOnUiThread { busy = false; refreshStatus(); toast(e.message ?: "Download/load model gagal") }
             }
         }
     }
 
     private fun send() {
+        // Tap kirim saat Siney menjawab = berhenti generate (tampilan tidak berubah).
+        if (generating) { engine.cancel(); return }
         val text = input.text.toString().trim()
         if (text.isEmpty() || busy) return
         if (!models.isDownloaded(cfg)) { showFirstLaunchDialog(); return }
@@ -108,27 +111,37 @@ class MainActivity : AppCompatActivity() {
         turns += ChatTurn(false, "…")
         adapter.notifyItemRangeInserted(replyIndex - 1, 2)
         scrollToBottom()
-        busy = true; refreshStatus("Siney berpikir…")
+        busy = true; generating = true; refreshStatus("Siney berpikir… (tap kirim untuk berhenti)")
         val history = turns.dropLast(1)
+        val streamed = StringBuilder()
         thread {
             try {
-                if (!engine.isLoaded) engine.load(models.modelFile(cfg), cfg)
-                val reply = engine.generate(history) { }
+                if (!engine.isLoaded) engine.load(models.modelFile(cfg), cfg).getOrThrow()
+                val reply = engine.generate(history) { piece ->
+                    streamed.append(piece)
+                    val partial = streamed.toString()
+                    runOnUiThread {
+                        if (replyIndex < turns.size) {
+                            turns[replyIndex] = ChatTurn(false, partial)
+                            adapter.notifyItemChanged(replyIndex); scrollToBottom()
+                        }
+                    }
+                }
                 runOnUiThread {
                     turns[replyIndex] = ChatTurn(false, reply)
                     adapter.notifyItemChanged(replyIndex); scrollToBottom()
-                    busy = false; refreshStatus()
+                    busy = false; generating = false; refreshStatus()
                 }
             } catch (e: OutOfMemoryError) {
                 runOnUiThread {
                     turns[replyIndex] = ChatTurn(false,
                         "RAM tidak cukup buat model ini, Pah. Tekan lama header Siney, ganti ke fallback Gemma 1B abliterated.")
-                    adapter.notifyItemChanged(replyIndex); busy = false; refreshStatus()
+                    adapter.notifyItemChanged(replyIndex); busy = false; generating = false; refreshStatus()
                 }
             } catch (e: Exception) {
                 runOnUiThread {
                     turns[replyIndex] = ChatTurn(false, "Error: ${e.message}")
-                    adapter.notifyItemChanged(replyIndex); busy = false; refreshStatus()
+                    adapter.notifyItemChanged(replyIndex); busy = false; generating = false; refreshStatus()
                 }
             }
         }
@@ -139,7 +152,7 @@ class MainActivity : AppCompatActivity() {
         if (turns.isNotEmpty()) list.scrollToPosition(turns.size - 1)
     }
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
-    override fun onDestroy() { engine.close(); super.onDestroy() }
+    override fun onDestroy() { engine.cancel(); engine.close(); super.onDestroy() }
 
     class ChatAdapter(private val items: List<ChatTurn>) :
         RecyclerView.Adapter<ChatAdapter.Holder>() {
