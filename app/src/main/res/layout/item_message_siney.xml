@@ -2,8 +2,15 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent" android:layout_height="wrap_content"
     android:gravity="start" android:orientation="horizontal" android:padding="4dp">
-    <TextView android:id="@+id/messageText"
-        android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:background="@drawable/bg_bubble_siney" android:maxWidth="300dp"
-        android:padding="12dp" android:textColor="@color/ink" android:textSize="16sp"/>
+    <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:background="@drawable/bg_bubble_siney" android:orientation="vertical"
+        android:padding="12dp">
+        <TextView android:id="@+id/messageText"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:maxWidth="300dp" android:textColor="@color/ink" android:textSize="16sp"/>
+        <ImageView android:id="@+id/messageImage"
+            android:layout_width="280dp" android:layout_height="wrap_content"
+            android:layout_marginTop="8dp" android:adjustViewBounds="true"
+            android:contentDescription="Gambar dari Siney" android:visibility="gone"/>
+    </LinearLayout>
 </LinearLayout>
